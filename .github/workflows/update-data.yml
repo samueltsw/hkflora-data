@@ -1,0 +1,48 @@
+name: Update HK Herbarium Dataset
+
+on:
+  schedule:
+    # Runs every Sunday at 02:00 UTC (10:00 HKT)
+    - cron: '0 2 * * 0'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Force publish even if SHA-256 has not changed'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  scrape-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Build HK Herbarium dataset
+        run: |
+          FORCE_FLAG=""
+          if [ "${{ inputs.force }}" = "true" ]; then
+            FORCE_FLAG="--force"
+          fi
+          python scripts/build_dataset.py --repo "${{ github.repository }}" $FORCE_FLAG
+
+      - name: Publish to latest-data release if updated
+        if: hashFiles('dist/manifest.json') != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view latest-data >/dev/null 2>&1; then
+            gh release create latest-data \
+              --title "Latest HK Flora Data" \
+              --notes "Automated weekly snapshot from www.herbarium.gov.hk"
+          fi
+          gh release upload latest-data dist/manifest.json dist/flora_data.json.gz --clobber
